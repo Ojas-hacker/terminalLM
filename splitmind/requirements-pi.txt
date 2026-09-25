@@ -1,0 +1,4 @@
+# Pi 4 runtime only: no PyTorch needed
+onnxruntime==1.18.1
+tokenizers==0.19.1
+numpy==1.26.4
