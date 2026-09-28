@@ -1,16 +1,9 @@
-"""Bootstrap fine-tuning data: templated robot commands in Hindi / English / Hinglish.
+"""Templated robot commands in Hindi / English / Hinglish: one source of states
+for build_questions.py.
 
-    python -m splitmind.data.make_synthetic --n 6000 --out splitmind/data
-
-Writes train.jsonl / val.jsonl / calibration.jsonl in the CLAUDE.md sample format
-({"text": ..., "action": ..., "speed": ...}) with the 40/30/30 Hindi/English/Hinglish
-mix. Templates only get the pipeline working: mix in real spoken commands before
-trusting the model, since a model trained only on templates learns the templates.
+make_example() returns {"text", "lang", "action", ...labels}. Templates only get
+the pipeline working; a model trained only on templates learns the templates.
 """
-import argparse
-import json
-import os
-import random
 
 # action -> {lang: phrases}. Hindi follows SOV order, so modifiers go before the verb.
 PHRASES = {
@@ -134,6 +127,7 @@ def make_example(lang, rng):
             place(word)
         if rng.random() < 0.5:
             word, ex["duration_ms"] = duration_phrase(lang, rng)
+            ex["has_duration"] = True
             place(word)
     elif action == "grip":
         ex["grip_force"] = DEFAULT_FORCE
@@ -154,43 +148,3 @@ def make_example(lang, rng):
     ex["text"] = text
     ex["lang"] = lang
     return ex
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=6000)
-    ap.add_argument("--out", default="splitmind/data")
-    ap.add_argument("--seed", type=int, default=0)
-    args = ap.parse_args()
-
-    rng = random.Random(args.seed)
-    quota = {"hi": int(0.4 * args.n), "en": int(0.3 * args.n)}  # CLAUDE.md section 7 mix
-    quota["hing"] = args.n - sum(quota.values())
-    seen, rows = set(), []
-    for lang, want in quota.items():
-        got = 0
-        for _ in range(want * 50):
-            if got == want:
-                break
-            ex = make_example(lang, rng)
-            if ex["text"] not in seen:  # no duplicates, so val never repeats a train row
-                seen.add(ex["text"])
-                rows.append(ex)
-                got += 1
-        if got < want:
-            print(f"WARNING: only {got}/{want} unique {lang} commands; add more {lang} templates")
-    rng.shuffle(rows)
-
-    n_val, n_cal = int(0.1 * len(rows)), min(500, int(0.1 * len(rows)))
-    splits = {"val": rows[:n_val], "calibration": rows[n_val:n_val + n_cal], "train": rows[n_val + n_cal:]}
-    os.makedirs(args.out, exist_ok=True)
-    for name, data in splits.items():
-        with open(os.path.join(args.out, f"{name}.jsonl"), "w", encoding="utf-8") as f:
-            for ex in data:
-                f.write(json.dumps(ex, ensure_ascii=False) + "\n")
-    mix = {l: sum(r["lang"] == l for r in rows) / len(rows) for l in LANG_IDX}
-    print({k: len(v) for k, v in splits.items()}, "mix:", {k: round(v, 2) for k, v in mix.items()})
-
-
-if __name__ == "__main__":
-    main()

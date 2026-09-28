@@ -1,16 +1,20 @@
-"""SplitMind micro encoder: a bidirectional transformer that emits decisions, not text.
+"""Micro decision encoder: a bidirectional transformer that answers typed questions
+with calibrated probabilities instead of generating text (the Jev "System 1" idea).
 
 Architecture (per block, pre-norm):
     x = x + Attention(RMSNorm(x))   bidirectional, RoPE positions, no biases
     x = x + SwiGLU(RMSNorm(x))
 
 Two heads sit on the same encoder:
-  * MLMHead       - pretraining only (masked-token prediction, tied to the embeddings)
-  * DecisionModel - fine-tuning/deploy: one softmax head per categorical schema field
-                    and one bounded value + uncertainty head per numeric field
+  * MLMModel      - pretraining only (masked-token prediction, tied to the embeddings)
+  * QuestionModel - decisions. Input is one question, evaluated in isolation:
+                        [CLS] state [SEP] question [SEP] [OPT] option 1 [OPT] option 2 ... [SEP]
+                    Every [OPT] position is scored and a softmax over the options
+                    gives the answer distribution. Options are text, so new
+                    questions and option sets need no new weights.
 
 ONNX-safety rules from CLAUDE.md apply to everything reachable from
-DecisionModel.forward / ExportWrapper.forward: no data-dependent Python control
+QuestionModel.forward / ExportWrapper.forward: no data-dependent Python control
 flow, no in-place tensor writes, no numpy.
 """
 import math
@@ -152,54 +156,41 @@ class MLMModel(nn.Module):
 
 
 # ----------------------------------------------------------------------------- decisions
-class DecisionModel(nn.Module):
-    """Encoder + typed heads built from a Schema (see splitmind/schema.py)."""
+NEG_INF = -1e4  # masked-out option logit (finite: keeps softmax NaN-free in fp16/bf16 too)
 
-    def __init__(self, cfg: ModelConfig, schema):
+
+class QuestionModel(nn.Module):
+    """Encoder + option scorer. Returns one logit per option slot, padded slots masked."""
+
+    def __init__(self, cfg: ModelConfig):
         super().__init__()
-        self.cat_names = list(schema.cat_names)
-        self.n_num = len(schema.num_names)
         self.encoder = Encoder(cfg)
-        # MLM encoders are anisotropic: every sentence's pooled vector shares one large
-        # common direction (cosine ~0.99 between unrelated commands), which starves
-        # the heads. BatchNorm removes it; in eval it is a fixed affine op (ONNX-safe).
-        self.pool_norm = nn.BatchNorm1d(cfg.d_model)
-        self.pool_proj = nn.Sequential(nn.Linear(cfg.d_model, cfg.d_model), nn.GELU(), nn.Dropout(cfg.dropout))
-        self.cat_heads = nn.ModuleList(nn.Linear(cfg.d_model, len(schema.categories[n])) for n in self.cat_names)
-        self.num_head = nn.Linear(cfg.d_model, 2 * max(self.n_num, 1))  # [mean logit | log variance]
-        # Per-field softmax temperature, fitted on validation data after fine-tuning.
-        self.register_buffer("temperature", torch.ones(len(self.cat_names)))
-        for m in (self.pool_proj, self.cat_heads, self.num_head):
-            m.apply(_init_weights)
+        # A shared direction in every option vector adds the same score to every
+        # option and cancels in the softmax, so no pooled-feature normalisation is needed.
+        self.scorer = nn.Sequential(nn.Linear(cfg.d_model, cfg.d_model), nn.GELU(),
+                                    nn.Dropout(cfg.dropout), nn.Linear(cfg.d_model, 1))
+        self.scorer.apply(_init_weights)
+        # Softmax temperature, fitted on validation questions after training.
+        self.register_buffer("temperature", torch.ones(1))
         n = count_params(self)
         assert n < MAX_PARAMS, f"{n:,} params exceeds the {MAX_PARAMS:,} ceiling"
 
-    def forward(self, input_ids, attention_mask):
-        """Returns (list of raw logits per categorical field, num_mean in [0,1], num_logvar)."""
+    def forward(self, input_ids, attention_mask, option_positions, option_mask):
+        """input_ids/attention_mask: (B, T). option_positions/option_mask: (B, K) with
+        the index of each option's [OPT] token and 1 for real options, 0 for padding."""
         h = self.encoder(input_ids, attention_mask)
-        m = attention_mask.unsqueeze(-1).to(h.dtype)
-        pooled = (h * m).sum(1) / m.sum(1).clamp(min=1.0)  # masked mean pool
-        pooled = self.pool_proj(self.pool_norm(pooled.float()))
-        cat_logits = [head(pooled) for head in self.cat_heads]
-        mean_logit, logvar = self.num_head(pooled).float().chunk(2, dim=-1)
-        return cat_logits, torch.sigmoid(mean_logit), logvar.clamp(-10.0, 4.0)
+        idx = option_positions.unsqueeze(-1).expand(-1, -1, h.shape[-1])
+        logits = self.scorer(torch.gather(h, 1, idx)).squeeze(-1).float()
+        return torch.where(option_mask.bool(), logits, torch.full_like(logits, NEG_INF))
 
 
 class ExportWrapper(nn.Module):
-    """What ships to the Pi: calibrated probabilities and real-unit numbers, all in-graph."""
+    """What ships: calibrated probabilities over each question's options, in-graph."""
 
-    def __init__(self, model: DecisionModel, schema):
+    def __init__(self, model: QuestionModel):
         super().__init__()
         self.model = model
-        bounds = schema.number_bounds() or [(0.0, 1.0, False)]
-        self.register_buffer("lo", torch.tensor([b[0] for b in bounds]))
-        self.register_buffer("hi", torch.tensor([b[1] for b in bounds]))
-        self.register_buffer("is_log", torch.tensor([b[2] for b in bounds]))
 
-    def forward(self, input_ids, attention_mask):
-        cat_logits, mean, logvar = self.model(input_ids, attention_mask)
-        probs = [F.softmax(l.float() / self.model.temperature[i], dim=-1) for i, l in enumerate(cat_logits)]
-        v = self.lo + mean * (self.hi - self.lo)
-        numbers = torch.where(self.is_log, torch.exp(v) - 1.0, v)  # expm1 has no ONNX op
-        numbers_std = torch.exp(0.5 * logvar)  # uncertainty on the normalised [0, 1] scale
-        return (*probs, numbers, numbers_std)
+    def forward(self, input_ids, attention_mask, option_positions, option_mask):
+        logits = self.model(input_ids, attention_mask, option_positions, option_mask)
+        return F.softmax(logits / self.model.temperature, dim=-1)

@@ -12,8 +12,9 @@ without one, so decode() returned "User : Ġshow ..." instead of text.
 """
 from tokenizers import Regex, Tokenizer, decoders, models, normalizers, pre_tokenizers, processors, trainers
 
-SPECIAL_TOKENS = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]"]
-PAD_ID, UNK_ID, CLS_ID, SEP_ID, MASK_ID = range(len(SPECIAL_TOKENS))
+# [OPT] opens each answer option in a question: the model scores the option at that position.
+SPECIAL_TOKENS = ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "[OPT]"]
+PAD_ID, UNK_ID, CLS_ID, SEP_ID, MASK_ID, OPT_ID = range(len(SPECIAL_TOKENS))
 
 SPLIT_PATTERN = r"""'(?:[sdmt]|ll|ve|re)| ?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+|\s+(?!\S)|\s+"""
 

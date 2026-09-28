@@ -1,8 +1,8 @@
 __pycache__/
 *.pyc
-splitmind/train/checkpoints/
-splitmind/models/*.onnx
-splitmind/models/tokenizer.json
-splitmind/models/schema.json
-splitmind/data/pretrain/
-splitmind/data/*.jsonl
+decisionlm/train/checkpoints/
+decisionlm/models/*.onnx
+decisionlm/models/tokenizer.json
+decisionlm/models/schema.json
+decisionlm/data/pretrain/
+decisionlm/data/*.jsonl

@@ -1,7 +1,7 @@
 """Stage 1: pretrain the micro encoder from scratch with masked-language modelling.
 
-    python -m splitmind.train.pretrain --data splitmind/data/pretrain --preset micro \
-        --steps 100000 --batch 256 --out splitmind/train/checkpoints/pretrain
+    python -m decisionlm.train.pretrain --data decisionlm/data/pretrain --preset micro \
+        --steps 100000 --batch 256 --out decisionlm/train/checkpoints/pretrain
 
 Runs anywhere PyTorch runs (a rented GPU is ~100x faster than a Pi); the Pi 4 only
 ever sees the exported ONNX file. Re-running the same command resumes from the
@@ -16,10 +16,10 @@ import time
 import numpy as np
 import torch
 
-from splitmind.tokenization import CLS_ID, MASK_ID, PAD_ID, SEP_ID, SPECIAL_TOKENS
-from splitmind.train.checkpoint import latest_checkpoint, load_checkpoint, save_checkpoint
-from splitmind.train.config import get_config
-from splitmind.train.model import MLMModel, count_params
+from decisionlm.tokenization import CLS_ID, MASK_ID, PAD_ID, SEP_ID, SPECIAL_TOKENS
+from decisionlm.train.checkpoint import latest_checkpoint, load_checkpoint, save_checkpoint
+from decisionlm.train.config import get_config
+from decisionlm.train.model import MLMModel, count_params
 
 N_SPECIAL = len(SPECIAL_TOKENS)
 
@@ -95,7 +95,7 @@ def autocast(device):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="splitmind/data/pretrain")
+    ap.add_argument("--data", default="decisionlm/data/pretrain")
     ap.add_argument("--preset", default="micro", choices=["nano", "micro", "max"])
     ap.add_argument("--steps", type=int, default=100_000)
     ap.add_argument("--batch", type=int, default=256)
@@ -109,7 +109,7 @@ def main():
     ap.add_argument("--eval-every", type=int, default=1000)
     ap.add_argument("--log-every", type=int, default=50)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="splitmind/train/checkpoints/pretrain")
+    ap.add_argument("--out", default="decisionlm/train/checkpoints/pretrain")
     args = ap.parse_args()
 
     torch.backends.cudnn.benchmark = False

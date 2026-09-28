@@ -1,7 +1,7 @@
 """Tokenise a raw text corpus once into flat uint16 token streams for pretraining.
 
-    python -m splitmind.train.prepare_pretrain --files corpus/*.txt corpus/*.jsonl \
-        --tokenizer splitmind/models/tokenizer.json --out splitmind/data/pretrain
+    python -m decisionlm.train.prepare_pretrain --files corpus/*.txt corpus/*.jsonl \
+        --tokenizer decisionlm/models/tokenizer.json --out decisionlm/data/pretrain
 
 Writes train.bin / val.bin (documents joined by [SEP]) and meta.json. Pretraining
 then samples random 128-token windows from these, so tokenisation cost is paid once.
@@ -13,14 +13,14 @@ import random
 
 import numpy as np
 
-from splitmind.tokenization import SEP_ID, iter_texts, load_tokenizer
+from decisionlm.tokenization import SEP_ID, iter_texts, load_tokenizer
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--files", nargs="+", required=True)
-    ap.add_argument("--tokenizer", default="splitmind/models/tokenizer.json")
-    ap.add_argument("--out", default="splitmind/data/pretrain")
+    ap.add_argument("--tokenizer", default="decisionlm/models/tokenizer.json")
+    ap.add_argument("--out", default="decisionlm/data/pretrain")
     ap.add_argument("--val-fraction", type=float, default=0.01)
     ap.add_argument("--batch", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=0)

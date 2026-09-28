@@ -1,14 +1,14 @@
-"""Train the SplitMind tokenizer on the pretraining corpus, then sanity-check it.
+"""Train the tokenizer on the pretraining corpus, then sanity-check it.
 
-    python -m splitmind.train.tokenizer_setup --files corpus/*.txt corpus/*.jsonl \
-        --vocab-size 16384 --out splitmind/models/tokenizer.json
+    python -m decisionlm.train.tokenizer_setup --files corpus/*.txt corpus/*.jsonl \
+        --vocab-size 16384 --out decisionlm/models/tokenizer.json
 
 Train it on the same mix you pretrain on (Hindi + English + Hinglish). The
 vocabulary is fixed after this step: changing it later means pretraining again.
 """
 import argparse
 
-from splitmind.tokenization import UNK_ID, load_tokenizer, train_tokenizer
+from decisionlm.tokenization import UNK_ID, load_tokenizer, train_tokenizer
 
 PROBES = [
     "आगे बढ़ो",
@@ -22,7 +22,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--files", nargs="+", required=True)
     ap.add_argument("--vocab-size", type=int, default=16384)
-    ap.add_argument("--out", default="splitmind/models/tokenizer.json")
+    ap.add_argument("--out", default="decisionlm/models/tokenizer.json")
     args = ap.parse_args()
 
     train_tokenizer(args.files, args.vocab_size, args.out)
